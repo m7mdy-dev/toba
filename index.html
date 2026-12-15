@@ -130,6 +130,46 @@
   }
   .meta span b{color:#cfd6de;font-weight:600}
 
+  /* name form before download */
+  .dlform{
+    flex:1 1 320px;max-width:520px;
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .dlform label{
+    font-size:13px;color:var(--muted);text-align:right;
+    margin:0 4px -2px;font-weight:600;
+  }
+  .dlrow{display:flex;flex-direction:column;gap:10px}
+  .dlform input{
+    width:100%;box-sizing:border-box;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:14px;
+    color:var(--text);
+    font-family:inherit;font-size:16px;font-weight:600;
+    padding:14px 16px;text-align:right;
+    outline:none;
+    transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  .dlform input::placeholder{color:#5F6873;font-weight:400}
+  .dlform input:focus{border-color:rgba(217,168,95,.55);box-shadow:0 0 0 3px rgba(217,168,95,.10)}
+  .btn[disabled]{opacity:.6;transform:none;cursor:progress}
+  .why{
+    font-size:12.5px;line-height:1.75;color:var(--muted);
+    margin:0 4px;text-align:center;
+  }
+  .dlerr{
+    font-size:13px;line-height:1.6;color:#F0A9A9;
+    background:rgba(240,169,169,.08);
+    border:1px solid rgba(240,169,169,.22);
+    border-radius:12px;padding:9px 12px;margin:0;text-align:center;
+  }
+  .fallback{
+    font-size:13px;color:var(--gold-light);text-align:center;
+    text-decoration:none;border-bottom:1px solid rgba(242,217,164,.35);
+    padding-bottom:1px;align-self:center;
+  }
+
   /* sections */
   section{margin-top:46px}
   h2{
@@ -217,10 +257,19 @@
     <p class="tagline">مواقيت الصلاة والأذان، والقرآن قراءة وسماع، والأذكار اليومية — في تطبيق واحد هادي وواضح.<br><b>مجاني، والتحميل مباشر من غير حساب.</b></p>
 
     <div class="get">
-      <a class="btn" id="dl" href="https://github.com/m7mdy-dev/toba/releases/latest" rel="noopener">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></svg>
-        <span>نزّل التطبيق<small>ملف APK · 4.7 ميجا</small></span>
-      </a>
+      <form class="dlform" id="dlform" novalidate>
+        <label for="dname">اكتب اسمك الأول قبل التنزيل</label>
+        <div class="dlrow">
+          <input id="dname" name="name" type="text" autocomplete="name" maxlength="60" placeholder="اسمك" required>
+          <button class="btn" id="dl" type="submit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></svg>
+            <span>نزّل التطبيق<small>ملف APK · 4.7 ميجا</small></span>
+          </button>
+        </div>
+        <p class="why">بنطلب الاسم بس عشان صاحب التطبيق يعرف مين نزّل التطبيق، ويتواصل معاك لو نزل تحديث.</p>
+        <p class="dlerr" id="dlerr" role="alert" hidden></p>
+        <a class="fallback" id="fallback" href="https://github.com/m7mdy-dev/toba/releases/latest" rel="noopener" hidden>الزرار مش شغال؟ نزّل من هنا</a>
+      </form>
       <div class="counter" id="counter" title="عدد تحميلات ملف التطبيق">
         <span class="num" id="count">—</span>
         <span class="lbl">تحميل</span>
@@ -294,6 +343,21 @@
   var dlEl = document.getElementById('dl');
   var counterEl = document.getElementById('counter');
 
+  // ---- name gate before download ----
+  // Every name is posted to FormSubmit, which emails it to the app owner.
+  // No key and no token live in this page; the address is the only thing it needs.
+  var FS_AJAX = 'https://formsubmit.co/ajax/m7mdyasser.100@gmail.com';
+  var FS_FORM = 'https://formsubmit.co/m7mdyasser.100@gmail.com';
+  var FS_SUBJECT = 'توبة: تنزيل جديد';
+  var RELEASES = 'https://github.com/m7mdy-dev/toba/releases/latest';
+  var directUrl = RELEASES;
+
+  var formEl = document.getElementById('dlform');
+  var nameEl = document.getElementById('dname');
+  var errEl = document.getElementById('dlerr');
+  var fbEl = document.getElementById('fallback');
+  var sending = false;
+
   function show(n) {
     if (typeof n !== 'number' || !isFinite(n) || n < 0) return;
     countEl.textContent = n.toLocaleString('en-US');
@@ -323,14 +387,86 @@
       }
       if (found) {
         show(total);
-        if (direct) dlEl.href = direct;
+        if (direct) directUrl = direct;
       }
       // No asset yet: leave the chip at "—" — never show a made-up number.
     })
     .catch(function () {
       /* network or rate limit: leave "—" */
     });
+
+  function setErr(msg) {
+    if (!msg) { errEl.hidden = true; errEl.textContent = ''; return; }
+    errEl.textContent = msg;
+    errEl.hidden = false;
+  }
+
+  // Plain form post: still delivered if the AJAX call is blocked or slow.
+  function postNative(name) {
+    var f = document.createElement('form');
+    f.method = 'POST';
+    f.action = FS_FORM;
+    f.target = 'fsink';
+    f.style.display = 'none';
+    [['name', name], ['_subject', FS_SUBJECT], ['_captcha', 'false'], ['_template', 'table'], ['_honey', '']].forEach(function (pair) {
+      var i = document.createElement('input');
+      i.type = 'hidden'; i.name = pair[0]; i.value = pair[1];
+      f.appendChild(i);
+    });
+    document.body.appendChild(f);
+    try { f.submit(); } catch (e) {}
+    setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 8000);
+  }
+
+  function postAjax(name) {
+    var body = new URLSearchParams();
+    body.set('name', name);
+    body.set('_subject', FS_SUBJECT);
+    body.set('_captcha', 'false');
+    body.set('_template', 'table');
+    body.set('_honey', '');
+    return fetch(FS_AJAX, {
+      method: 'POST',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: body.toString()
+    }).then(function (r) { return r.ok; }).catch(function () { return false; });
+  }
+
+  function startDownload() {
+    try { window.location.href = directUrl; } catch (e) {}
+  }
+
+  if (formEl) {
+    formEl.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (sending) return;
+      var name = (nameEl.value || '').replace(/\s+/g, ' ').trim();
+      if (name.length < 2) {
+        setErr('اكتب اسمك الأول الأول، وبعدها التنزيل يبدأ.');
+        try { nameEl.focus(); } catch (err) {}
+        return;
+      }
+      setErr('');
+      fbEl.hidden = true;
+      sending = true;
+      dlEl.disabled = true;
+      var label = dlEl.querySelector('span');
+      var original = label.innerHTML;
+      label.innerHTML = 'ثانية واحدة…<small>بنحفظ اسمك</small>';
+      postAjax(name).then(function (ok) {
+        if (!ok) postNative(name);
+        label.innerHTML = 'تمام ✓<small>التنزيل بيبدأ</small>';
+        startDownload();
+        setTimeout(function () {
+          sending = false;
+          dlEl.disabled = false;
+          label.innerHTML = original;
+        }, 4000);
+      });
+    });
+  }
 })();
 </script>
+<iframe name="fsink" title="hidden" style="display:none;width:0;height:0;border:0"></iframe>
 </body>
 </html>
