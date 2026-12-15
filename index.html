@@ -118,6 +118,7 @@
     letter-spacing:.5px;
   }
   .counter .lbl{font-size:12px;color:var(--muted);margin-top:2px}
+  #counter[hidden]{display:none}
 
   .meta{
     display:flex;justify-content:center;gap:8px;flex-wrap:wrap;
@@ -271,7 +272,7 @@
         <p class="dlerr" id="dlerr" role="alert" hidden></p>
         <a class="fallback" id="fallback" href="https://github.com/m7mdy-dev/toba/releases/download/v3.0/Toba-3.0-v7-8040365a.apk" rel="noopener" hidden>الزرار مش شغال؟ نزّل من هنا</a>
       </form>
-      <div class="counter" id="counter" title="عدد تحميلات ملف التطبيق">
+      <div class="counter" id="counter" title="عدد تحميلات ملف التطبيق" hidden>
         <span class="num" id="count">—</span>
         <span class="lbl">تحميل</span>
       </div>
@@ -343,6 +344,43 @@
   var countEl = document.getElementById('count');
   var dlEl = document.getElementById('dl');
   var counterEl = document.getElementById('counter');
+
+  function show(n) {
+    if (typeof n !== 'number' || !isFinite(n) || n < 0) return;
+    countEl.textContent = n.toLocaleString('en-US');
+  }
+
+  fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=30', {
+    headers: { 'Accept': 'application/vnd.github+json' }
+  })
+    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    .then(function (releases) {
+      if (!Array.isArray(releases)) throw new Error('bad payload');
+      var total = 0, found = false, direct = null;
+      releases.forEach(function (rel) {
+        (rel.assets || []).forEach(function (a) {
+          if (!a || typeof a.name !== 'string') return;
+          if (a.name === ASSET) { total += (a.download_count || 0); found = true; if (!direct) direct = a.browser_download_url; }
+        });
+      });
+      if (!found) {
+        var latest = releases[0];
+        if (latest && latest.assets) {
+          latest.assets.forEach(function (a) {
+            if (/\.apk$/i.test(a.name || '')) { total += (a.download_count || 0); found = true; if (!direct) direct = a.browser_download_url; }
+          });
+        }
+      }
+      if (found) {
+        show(total);
+        counterEl.hidden = false;
+        if (direct) directUrl = direct;
+      }
+      // No verified number: the counter stays hidden.
+    })
+    .catch(function () {
+      /* network or rate limit: counter stays hidden */
+    });
 
   // ---- name gate before download ----
   // Every name is posted to sendm8, which emails it to the app owner and keeps it
